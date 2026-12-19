@@ -1,0 +1,25 @@
+{
+  "name": "swiggy-prototype",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test.cjs",
+    "dev": "vite",
+    "build": "vite build",
+    "start": "vite"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "lucide-react": "^1.94.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.4"
+  }
+}
