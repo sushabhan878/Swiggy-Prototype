@@ -870,3 +870,46 @@ html {
     padding-inline: 20px;
   }
 }
+.meterBox {
+  background: var(--soft);
+  border: 1px solid var(--b);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin: 10px 0;
+}
+.meterBox small {
+  display: block;
+  margin-bottom: 8px;
+}
+.meter {
+  height: 7px;
+  background: var(--b);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.meter div {
+  height: 100%;
+  background: var(--orange);
+  border-radius: 99px;
+  transition: width 0.3s;
+}
+.noteField {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.noteField span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.noteField input {
+  background: var(--soft);
+  border: 1px solid var(--b);
+  border-radius: 12px;
+  padding: 11px 14px;
+  width: 100%;
+  outline: none;
+}
+.noteField input:focus {
+  border-color: var(--orange);
+}

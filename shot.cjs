@@ -1,7 +1,16 @@
 const { chromium } = require("playwright"),
   assert = require("node:assert");
 (async () => {
-  const browser = await chromium.launch();
+  let browser;
+  try {
+    browser = await chromium.launch();
+  } catch {
+    try {
+      browser = await chromium.launch({ channel: "msedge" });
+    } catch {
+      browser = await chromium.launch({ channel: "chrome" });
+    }
+  }
   try {
     const c = await browser.newContext({ colorScheme: "light" }),
       p = await c.newPage(),

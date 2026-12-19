@@ -91,6 +91,22 @@ const shops = [
     ["Chocolate Sundae", 125, 11, 1],
   ],
 ];
+const feeFor = (m) => (m === 2 ? 15 : m === 1 ? 25 : 0),
+  orderFee = (o) => o.fee ?? feeFor(o.m),
+  waves = [
+    {
+      cutoff: "11:35 PM",
+      clockOpen: "11:15 PM",
+      pickup: "11:50 PM",
+      window: "12:00–12:25 AM",
+    },
+    {
+      cutoff: "12:50 AM",
+      clockOpen: "12:30 AM",
+      pickup: "1:05 AM",
+      window: "1:15–1:40 AM",
+    },
+  ];
 const fresh = () => ({
   session: crypto.randomUUID(),
   orders: [],
@@ -104,13 +120,15 @@ const fresh = () => ({
   standby: 20,
   gates: [false, false, false],
   run: "Open",
+  wave: 1,
+  runHalls: [true, true, false],
   eligible: [true, true, true],
   limit: 10,
 });
-const key = "ah-v5",
+const key = "ah-v6",
   read = () => {
     const stored = localStorage.getItem(key);
-    if (stored) return JSON.parse(stored);
+    if (stored) return { ...fresh(), ...JSON.parse(stored) };
     const initial = fresh();
     localStorage.setItem(key, JSON.stringify(initial));
     return initial;
@@ -125,7 +143,8 @@ const key = "ah-v5",
     "Delivery",
     "Night Run",
   ];
-const ended = (o) => ["Completed", "Refunded", "Cancelled"].includes(o.status);
+const ended = (o) =>
+  ["Completed", "Refunded", "Cancelled", "No-show"].includes(o.status);
 // Store the decision in paise to avoid rounding errors at break-even.
 function contribution(orders, s) {
   return (
@@ -144,6 +163,42 @@ const paths = [
     "Completed",
   ],
 ];
+function Num({ label, value, min = 0, max = 10000, onSave }) {
+  const [raw, setRaw] = use(String(value));
+  useEffect(() => {
+    setRaw(String(value));
+  }, [value]);
+  const commit = (v) => {
+    const parsed = Math.floor(Number(v));
+    if (!Number.isFinite(parsed) || v === "") {
+      setRaw(String(value));
+      return;
+    }
+    const clamped = Math.max(min, Math.min(max, parsed));
+    setRaw(String(clamped));
+    if (clamped !== value) onSave(clamped);
+  };
+  return (
+    <label className="row">
+      {label}
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={raw}
+        onChange={(e) => {
+          const v = e.target.value;
+          setRaw(v);
+          const parsed = Math.floor(Number(v));
+          if (v !== "" && Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+            onSave(parsed);
+          }
+        }}
+        onBlur={() => commit(raw)}
+      />
+    </label>
+  );
+}
 function App() {
   const [theme, setTheme] = use(document.documentElement.dataset.theme);
   const dark = theme === "dark";
@@ -166,7 +221,9 @@ function App() {
     [mode, D] = use(0),
     [later, L] = use(false),
     [id, I] = use(0),
-    [term, T] = use("");
+    [term, T] = use(""),
+    [note, N] = use(""),
+    [copied, setCopied] = use(false);
   useEffect(() => {
     const sync = (e) => {
       if (e.key === "ah-theme") setTheme(e.newValue);
@@ -187,6 +244,7 @@ function App() {
     F([]);
     Q("");
     T("");
+    N("");
     I(0);
     if (page !== "Ops" && page !== "Home") go("Home");
   }, [s.session]);
@@ -255,21 +313,34 @@ function App() {
         (o) => o.i === i && !ended(o) && o.status !== "Choose alternative",
       ).length < s.limit;
   const pending = s.orders.filter((o) => o.status === "Reserved"),
-    net = contribution(pending, s);
+    net = contribution(pending, s),
+    wave = waves[(s.wave || 1) - 1],
+    unitContrib = (Math.round(185 * s.rate) + 1100) / 100,
+    ordersNeeded =
+      net >= 0 || unitContrib <= 0 ? 0 : Math.ceil(-net / unitContrib),
+    runTarget = Math.max(pending.length + ordersNeeded, 1),
+    runProgress =
+      net >= 0
+        ? 100
+        : pending.length
+          ? Math.min(95, Math.round((pending.length / runTarget) * 100))
+          : 0,
+    activeRunHalls = halls.filter((_, i) => s.runHalls[i]);
   const available = (i, m, h = s.hall) =>
     space(i) &&
     (m === 0 ||
       (m === 1 && !s.paused.includes(i) && !(i === 1 && h === 2)) ||
       (m === 2 &&
         i < 2 &&
-        h < 2 &&
+        s.runHalls[h] &&
         s.run === "Open" &&
         pending.length < s.capacity));
   const current = shops[shop],
     items = current.slice(5),
     count = Object.values(cart).reduce((a, b) => a + b, 0),
     sum = items.reduce((a, b, i) => a + (cart[i] || 0) * b[1], 0),
-    total = sum + (mode ? 15 : 0);
+    fee = feeFor(mode),
+    total = sum + fee;
   const runAvailable = shops.some((_, i) => available(i, 2));
   const reason = (i, m) => {
     if (!open(i)) return "Kitchen unavailable";
@@ -279,7 +350,10 @@ function App() {
         ? "Delivery paused by kitchen"
         : "Outside delivery area";
     if (i >= 2) return "Not on this route";
-    if (s.hall >= 2) return "Only available for RK and Azad halls";
+    if (!s.runHalls[s.hall])
+      return activeRunHalls.length
+        ? "Only available for " + activeRunHalls.join(" and ")
+        : "No halls enabled on this route";
     return s.run !== "Open" ? "Reservations closed" : "Run at capacity";
   };
   const valid = available(shop, mode) && count > 0 && total <= 1000;
@@ -314,11 +388,14 @@ function App() {
     <div className="qty">
       {cart[i] ? (
         <>
-          <button onClick={() => adjust(i, -1)}>
+          <button
+            aria-label="Decrease quantity"
+            onClick={() => adjust(i, -1)}
+          >
             <Minus />
           </button>
           {cart[i]}
-          <button onClick={() => adjust(i, 1)}>
+          <button aria-label="Increase quantity" onClick={() => adjust(i, 1)}>
             <Plus />
           </button>
         </>
@@ -335,6 +412,7 @@ function App() {
     code: String(Math.floor(1000 + Math.random() * 9000)),
     h: seed ? 0 : s.hall,
     m: seed ? 2 : mode,
+    fee: seed ? feeFor(2) : fee,
     total: seed ? 185 : sum,
     lines: seed
       ? "1 × Chicken Biryani"
@@ -342,6 +420,8 @@ function App() {
           .map(([n], i) => (cart[i] ? cart[i] + " × " + n : null))
           .filter(Boolean)
           .join(", "),
+    note: seed ? "" : note.trim(),
+    w: seed || mode === 2 ? s.wave || 1 : 1,
     later: !seed && later && mode !== 2,
     status: seed || mode === 2 ? "Reserved" : later ? "Preordered" : "Placed",
     seed,
@@ -353,6 +433,7 @@ function App() {
     I(a.id);
     C({});
     L(false);
+    N("");
     D(0);
     go("Track");
   }
@@ -455,51 +536,101 @@ function App() {
       next = path[path.indexOf(o.status) + 1],
       wait = o.status === "Reserved",
       fail = o.status === "Choose alternative",
-      done = ended(o);
+      done = ended(o),
+      paidFee = orderFee(o),
+      ow = waves[(o.w || 1) - 1];
     const blocked =
       ["Confirmed", "Preparing", "Out for delivery"].includes(next) &&
       (!open(o.i) || (o.m === 1 && s.paused.includes(o.i)));
+    const canStudentCancel =
+      wait ||
+      fail ||
+      ["Placed", "Preordered"].includes(o.status) ||
+      (o.status === "Confirmed" && o.m !== 2);
     return (
       <div className="panel" key={o.id}>
         <div className="row">
           <strong>{shops[o.i][0]}</strong>
-          <b>{money(o.total + (o.m ? 15 : 0))}</b>
+          <b>{money(o.total + paidFee)}</b>
         </div>
         <p>{o.lines}</p>
         <p>
           {modes[o.m]} · {o.m ? hall(o.h) : shops[o.i][2] + " counter"}
         </p>
+        {o.note && <p>Gate note · {o.note}</p>}
         {!fail && !done && (o.later || o.m === 2) && (
           <p>
             {o.m === 2
-              ? "Pickup starts 11:50 PM · Handoff 12:00–12:25 AM"
+              ? `Wave ${o.w || 1} · Pickup starts ${ow.pickup} · Handoff ${ow.window}`
               : "Scheduled for 12:15 AM"}
           </p>
         )}
         <h3>{o.status}</h3>
         {wait && (
+          <>
+            <p>
+              Decision at {ow.cutoff}. Preparation starts only after
+              confirmation.
+            </p>
+            {!ops && (
+              <div className="meterBox">
+                <small>
+                  {ordersNeeded > 0
+                    ? `${pending.length} reserved · ${ordersNeeded} more ${ordersNeeded === 1 ? "order" : "orders"} needed to unlock`
+                    : `${pending.length} reserved · Break-even reached!`}
+                </small>
+                <div className="meter">
+                  <div style={{ width: runProgress + "%" }} />
+                </div>
+                <button
+                  className="chip"
+                  onClick={() => {
+                    const msg = `Join tonight's Swiggy Night Run (${ow.window}, ₹${feeFor(2)} delivery) — ${ordersNeeded > 0 ? `${ordersNeeded} more order(s) needed to unlock!` : "break-even reached!"}`;
+                    navigator.clipboard?.writeText(msg).catch(() => {});
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  }}
+                >
+                  {copied ? "Invite copied!" : "Copy hostel invite"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        {o.status === "No-show" && (
           <p>
-            Decision at 11:35 PM. Preparation starts only after confirmation.
+            Marked unclaimed after 5-minute gate wait and call attempt. Contact
+            operator for resolution.
           </p>
         )}
         {fail && (!ops || o.seed) && (
           <>
             <p>Run unavailable. Select an alternative or get a full refund.</p>
-            {[0, 1].map((m) => (
-              <button
-                className="chip"
-                key={m}
-                disabled={!available(o.i, m, o.h)}
-                onClick={() =>
-                  change(o, { m, status: "Placed", credit: m ? 0 : 15 })
-                }
-              >
-                {modes[m]} · {money(o.total + m * 15)} {m ? "" : "(₹15 back)"}
-              </button>
-            ))}
+            {[0, 1].map((m) => {
+              const altFee = feeFor(m);
+              const refundAmt = Math.max(0, paidFee - altFee);
+              return (
+                <button
+                  className="chip"
+                  key={m}
+                  disabled={!available(o.i, m, o.h)}
+                  onClick={() =>
+                    change(o, {
+                      m,
+                      fee: altFee,
+                      status: "Placed",
+                      credit: refundAmt,
+                    })
+                  }
+                >
+                  {modes[m]} · {money(o.total + altFee)}{" "}
+                  {refundAmt > 0 ? `(${money(refundAmt)} back)` : ""}
+                </button>
+              );
+            })}
           </>
         )}
-        {o.credit > 0 && <p>₹15 delivery fee refunded</p>}
+        {o.credit > 0 && <p>{money(o.credit)} delivery fee refunded</p>}
         {!ops && !done && !wait && !fail && (
           <>
             <p>{path.join(" → ")}</p>
@@ -534,29 +665,39 @@ function App() {
             },
             blocked,
           )}
+        {ops && o.status === "Arrived at hall" && (
+          <button
+            className="chip"
+            onClick={() => change(o, { status: "No-show" })}
+          >
+            Mark No-Show
+          </button>
+        )}
         {ops && !done && !wait && !fail && blocked && (
           <p role="status">
             On hold · {!open(o.i) ? "Kitchen unavailable" : "Delivery paused"}.
             Resume service or refund.
           </p>
         )}
-        {!done &&
-          (ops ||
-            wait ||
-            fail ||
-            ["Confirmed", "Placed", "Preordered"].includes(o.status)) && (
-            <button
-              className="chip"
-              onClick={() => change(o, { status: "Refunded" })}
-            >
-              {ops ? "Issue full refund" : "Cancel & refund"}
-            </button>
-          )}
+        {!done && (ops || canStudentCancel) && (
+          <button
+            className="chip"
+            onClick={() => change(o, { status: "Refunded" })}
+          >
+            {ops ? "Issue full refund" : "Cancel & refund"}
+          </button>
+        )}
+        {!ops && o.m === 2 && o.status === "Confirmed" && (
+          <p>
+            Locked after {ow.cutoff} cutoff so the group run stays confirmed.
+            Contact the operator for emergencies.
+          </p>
+        )}
         {!ops && !done && (
           <p>
-            Before preparation, cancel here. For a wrong order or missed
-            handoff, contact support via the demo operator for resolution. At
-            arrival, staff wait 5 minutes and call once.
+            {o.m === 2 && o.status === "Confirmed"
+              ? "For a wrong order or missed handoff, contact support via the demo operator. At arrival, staff wait 5 minutes and call once."
+              : "Before preparation, cancel here. For a wrong order or missed handoff, contact support via the demo operator for resolution. At arrival, staff wait 5 minutes and call once."}
           </p>
         )}
       </div>
@@ -592,22 +733,13 @@ function App() {
     });
   }
   const number = (k, t, min = 0) => (
-    <label className="row">
-      {t}
-      <input
-        type="number"
-        min={min}
-        value={s[k]}
-        onChange={(e) =>
-          save({
-            [k]: Math.max(
-              min,
-              Math.min(k === "rate" ? 100 : 10000, Math.floor(+e.target.value)),
-            ),
-          })
-        }
-      />
-    </label>
+    <Num
+      label={t}
+      value={s[k]}
+      min={min}
+      max={k === "rate" ? 100 : 10000}
+      onSave={(val) => save({ [k]: val })}
+    />
   );
   const check = (name, v, fn) => (
     <label key={name}>
@@ -616,6 +748,25 @@ function App() {
     </label>
   );
   const complete = s.orders.filter((o) => o.status === "Completed");
+  const noShowCount = s.orders.filter((o) => o.status === "No-show").length;
+  const settlement = shops
+    .map(([name], i) => {
+      const doneOrders = complete.filter((o) => o.i === i);
+      if (!doneOrders.length) return null;
+      const gross = doneOrders.reduce((v, o) => v + o.total, 0);
+      const comm = doneOrders.reduce(
+        (v, o) => v + Math.round(o.total * s.rate) / 100,
+        0,
+      );
+      return {
+        name,
+        count: doneOrders.length,
+        gross,
+        comm,
+        payout: gross - comm,
+      };
+    })
+    .filter(Boolean);
   const seed = (n) =>
     save({
       orders: [...s.orders, ...Array.from({ length: n }, () => make(true))],
@@ -626,12 +777,11 @@ function App() {
       <header>
         <div className="wrap row">
           <button className="logo" onClick={() => go("Home")}>
-            <svg viewBox="0 0 40 46" aria-hidden="true">
+            <svg viewBox="0 0 100 130" aria-hidden="true">
               <path
                 fill="var(--orange)"
-                d="M39 18C38 -6 2 -6 1 18Q1 30 20 45Q34 34 38 23H16V14H20V18Z"
+                d="M50 4 C25 4 7 23 7 47 C7 56.5 9.5 64 13.5 72.5 C23 73.5 37 73.2 48.5 73.2 C52.2 73.2 54 75 54 78.8 L54 97 A3.3 3.3 0 0 1 47.4 97 L47.4 82.8 C47.4 81.2 46.2 80.5 44.5 80.5 C34 80.5 23.5 80.2 16.5 78.8 C25 97 38 113.5 50 126 C62 113.5 79.5 92 90 50.5 C80 51.8 68 51.5 56.5 51.5 C52.8 51.5 51 49.7 51 45.8 L51 27 A3.3 3.3 0 0 1 57.6 27 L57.6 42.2 C57.6 43.8 58.8 44.5 60.5 44.5 C71 44.5 82 44.8 92 46 C92.5 22.5 74.5 4 50 4 Z"
               />
-              <path fill="var(--bg)" d="M20 28h4v5h-4z" />
             </svg>
             Swiggy <span>AfterHours</span>
           </button>
@@ -651,7 +801,7 @@ function App() {
               }}
             />
             {q && (
-              <button onClick={() => Q("")}>
+              <button aria-label="Clear search" onClick={() => Q("")}>
                 <X />
               </button>
             )}
@@ -691,7 +841,7 @@ function App() {
             {home && !q && (
               <div className="hero">
                 <div className="tag">
-                  <Moon /> AFTERHOURS SPECIAL
+                  <Moon /> AFTERHOURS SPECIAL · WAVE {s.wave || 1}
                 </div>
                 <h1>
                   Tonight’s <span>Night Run</span>
@@ -699,15 +849,21 @@ function App() {
                 <p>
                   {s.run === "Open"
                     ? runAvailable
-                      ? "Reserve by 11:35 PM"
-                      : s.hall === 2
-                        ? "RK & Azad halls only"
+                      ? `Reserve by ${wave.cutoff} · ${
+                          ordersNeeded > 0
+                            ? `${ordersNeeded} more ${ordersNeeded === 1 ? "order" : "orders"} to unlock`
+                            : "Break-even reached!"
+                        }`
+                      : !s.runHalls[s.hall]
+                        ? activeRunHalls.length
+                          ? activeRunHalls.join(" & ") + " only"
+                          : "No halls enabled"
                         : "No slots available"
                     : s.run + " · Reservations closed"}
                   <br />
-                  12:00–12:25 AM
-                  <br />
-                  ₹15 hostel delivery
+                  {wave.window}
+                  <br />₹{feeFor(2)} batched delivery (save ₹
+                  {feeFor(1) - feeFor(2)} vs direct)
                 </p>
                 {btn(
                   <>
@@ -827,10 +983,17 @@ function App() {
               <>
                 <h3>{current[0]}</h3>
                 {items.map(
-                  ([n, p], i) =>
+                  ([n, p, , v], i) =>
                     cart[i] > 0 && (
                       <div key={i} className="line">
-                        {n} · {money(p * cart[i])}
+                        <div>
+                          <small>
+                            {v ? "🟢 Veg" : "🔴 Non-veg"} · {money(p)} each
+                          </small>
+                          <h4>
+                            {n} · {money(p * cart[i])}
+                          </h4>
+                        </div>
                         {qty(i)}
                       </div>
                     ),
@@ -838,7 +1001,8 @@ function App() {
                 <h2>How would you like your order?</h2>
                 {modes.map((n, i) => {
                   let Icon = icons[i],
-                    ok = available(shop, i);
+                    ok = available(shop, i),
+                    modeFee = feeFor(i);
                   return (
                     <button
                       key={n}
@@ -855,7 +1019,7 @@ function App() {
                           {!ok
                             ? reason(shop, i)
                             : i === 2
-                              ? "Provisional · Cutoff 11:35 PM · 12:00–12:25 AM"
+                              ? `Provisional · Cutoff ${wave.cutoff} · ${wave.window} · Save ₹${feeFor(1) - feeFor(2)}`
                               : i === 1
                                 ? hall(s.hall) +
                                   " · " +
@@ -876,10 +1040,22 @@ function App() {
                                       " min")}
                         </small>
                       </div>
-                      {i ? "₹15" : "Free"}
+                      {modeFee ? money(modeFee) : "Free"}
                     </button>
                   );
                 })}
+                {mode === 2 && available(shop, 2) && (
+                  <div className="meterBox">
+                    <small>
+                      {ordersNeeded > 0
+                        ? `Wave ${s.wave || 1}: ${pending.length} reserved · ${ordersNeeded} more ${ordersNeeded === 1 ? "order" : "orders"} needed for break-even`
+                        : `Wave ${s.wave || 1}: ${pending.length} reserved · Break-even reached!`}
+                    </small>
+                    <div className="meter">
+                      <div style={{ width: runProgress + "%" }} />
+                    </div>
+                  </div>
+                )}
                 {!available(shop, mode) && (
                   <p role="alert">
                     {reason(shop, mode)}.{" "}
@@ -892,8 +1068,19 @@ function App() {
                   check("Preorder for 12:15 AM · cutoff midnight", later, () =>
                     L(!later),
                   )}
+                {mode > 0 && (
+                  <label className="noteField">
+                    <span>Gate / contact note (optional)</span>
+                    <input
+                      maxLength={80}
+                      placeholder="e.g. Near cycle stand · call 98xxx"
+                      value={note}
+                      onChange={(e) => N(e.target.value)}
+                    />
+                  </label>
+                )}
                 <p>
-                  Items {money(sum)} + delivery {money(mode ? 15 : 0)}
+                  Items {money(sum)} + delivery {money(fee)}
                 </p>
                 <div className="checkoutBar">
                   {btn(
@@ -939,7 +1126,10 @@ function App() {
         {ops && (
           <>
             <div className="row">
-              <h2>Operations · {s.run === "Open" ? "11:15 PM" : "11:35 PM"}</h2>
+              <h2>
+                Operations · Wave {s.wave || 1} ·{" "}
+                {s.run === "Open" ? wave.clockOpen : wave.cutoff}
+              </h2>
               <button
                 className="chip"
                 onClick={() => {
@@ -956,12 +1146,12 @@ function App() {
               {[
                 ["Fulfilled", complete.length],
                 [
-                  "Completed GOV",
+                  "Completed GMV",
                   money(complete.reduce((v, o) => v + o.total, 0)),
                 ],
                 [
-                  "Refunded orders",
-                  s.orders.filter((o) => o.status === "Refunded").length,
+                  "Refunded / No-show",
+                  `${s.orders.filter((o) => o.status === "Refunded").length} / ${noShowCount}`,
                 ],
               ].map(([name, value]) => (
                 <div key={name}>
@@ -973,13 +1163,16 @@ function App() {
             <div className="columns">
               <div>
                 <div className="panel">
-                  <h3>Night Run · {s.run}</h3>
+                  <h3>
+                    Night Run · Wave {s.wave || 1} · {s.run}
+                  </h3>
                   {s.run === "Open" ? (
                     <>
                       <p>
                         {pending.length} reservations ·{" "}
                         {money(pending.reduce((a, o) => a + o.total, 0))} in
-                        baskets
+                        baskets · {new Set(pending.map((o) => o.i)).size}{" "}
+                        kitchens · {new Set(pending.map((o) => o.h)).size} halls
                       </p>
                       <button
                         disabled={
@@ -1006,6 +1199,18 @@ function App() {
                       {number("pay", "Rider payout ₹")}
                       {number("standby", "Standby ₹")}
                       {number("capacity", "Run capacity", 1)}
+                      <section>
+                        <strong>Active halls on route</strong>
+                        {halls.map((hName, hi) =>
+                          check(hName, s.runHalls[hi], () =>
+                            save({
+                              runHalls: s.runHalls.map((v, j) =>
+                                hi === j ? !v : v,
+                              ),
+                            }),
+                          ),
+                        )}
+                      </section>
                       <p>
                         Commission + ₹15 fee − ₹4 per order, less payout and
                         standby
@@ -1032,13 +1237,44 @@ function App() {
                       )}
                     </>
                   ) : (
-                    <p>
-                      Cutoff contribution {money(s.result)}{" "}
-                      {s.revised != null && (
-                        <>· After cancellations {money(s.revised)}</>
-                      )}{" "}
-                      · Reset demo to replay
-                    </p>
+                    <>
+                      <p>
+                        Cutoff contribution {money(s.result)}{" "}
+                        {s.revised != null && (
+                          <>· After cancellations {money(s.revised)}</>
+                        )}{" "}
+                        · Reset demo to replay
+                      </p>
+                      {(s.wave || 1) < waves.length &&
+                        btn("Open Wave 2 (1:15 AM)", () =>
+                          save({
+                            wave: 2,
+                            run: "Open",
+                            gates: [false, false, false],
+                            result: null,
+                            revised: null,
+                          }),
+                        )}
+                    </>
+                  )}
+                </div>
+                <div className="panel">
+                  <h3>Kitchen settlement</h3>
+                  {!settlement.length ? (
+                    <p>Complete orders to preview per-kitchen payouts.</p>
+                  ) : (
+                    settlement.map((st) => (
+                      <section key={st.name}>
+                        <div className="row">
+                          <strong>{st.name}</strong>
+                          <b>{money(st.payout)}</b>
+                        </div>
+                        <small>
+                          {st.count} {st.count === 1 ? "order" : "orders"} ·
+                          Gross {money(st.gross)} · Fee {money(st.comm)}
+                        </small>
+                      </section>
+                    ))
                   )}
                 </div>
                 <div className="panel">
@@ -1123,7 +1359,11 @@ function App() {
       {modal && (
         <div className="shade" onClick={() => M("")}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <button className="circle close" onClick={() => M("")}>
+            <button
+              aria-label="Close"
+              className="circle close"
+              onClick={() => M("")}
+            >
               <X />
             </button>
             {modal === "Hall" && (
@@ -1158,19 +1398,37 @@ function App() {
             )}
             {modal === "Run" && (
               <>
-                <h2>Tonight’s Night Run</h2>
-                <p>RK & Azad halls · ₹15 per order</p>
+                <h2>
+                  Tonight’s Night Run · Wave {s.wave || 1}
+                </h2>
                 <p>
-                  Reserve by 11:35 PM. Pickup starts at 11:50 PM for midnight to
-                  12:25 AM handoffs. We confirm only when demand covers costs
-                  and the kitchen, rider and route are ready.
+                  {activeRunHalls.length
+                    ? activeRunHalls.join(" & ") + " halls"
+                    : "Route paused"}{" "}
+                  · ₹{feeFor(2)} per order (save ₹{feeFor(1) - feeFor(2)} vs
+                  Merchant Direct)
                 </p>
+                <p>
+                  Reserve by {wave.cutoff}. Pickup starts at {wave.pickup} for{" "}
+                  {wave.window} handoffs. We confirm only when demand covers
+                  costs and the kitchen, rider and route are ready.
+                </p>
+                <div className="meterBox">
+                  <small>
+                    {ordersNeeded > 0
+                      ? `${pending.length} reserved · ${ordersNeeded} more ${ordersNeeded === 1 ? "order" : "orders"} needed to reach break-even`
+                      : `${pending.length} reserved · Break-even reached!`}
+                  </small>
+                  <div className="meter">
+                    <div style={{ width: runProgress + "%" }} />
+                  </div>
+                </div>
                 <p>
                   Otherwise switch to pickup, available direct delivery or a
                   full refund.
                 </p>
                 {!runAvailable ? (
-                  s.hall === 2 ? (
+                  !s.runHalls[s.hall] ? (
                     btn("Change hall", () => M("Hall"))
                   ) : (
                     <p>No slots available. Try pickup or Merchant Direct.</p>
@@ -1198,16 +1456,18 @@ function App() {
                   {current[0]} · {modes[mode]} ·{" "}
                   {mode ? hall(s.hall) : current[2] + " counter"}
                 </p>
+                {note.trim() && mode > 0 && <p>Gate note · {note.trim()}</p>}
                 <p>
                   {mode === 2
-                    ? "Provisional until 11:35 PM. Choose another option or full refund if the run fails."
+                    ? `Provisional until ${wave.cutoff} (Wave ${s.wave || 1}). Locked once confirmed; choose another option or full refund if the run fails.`
                     : later
                       ? "Preorder · 12:15 AM"
                       : "Awaiting merchant acceptance after checkout."}
                 </p>
                 <p>
-                  Cancel before preparation for a full refund. After
-                  preparation, contact the operator for issues.
+                  Cancel before preparation for a full refund (Night Run locks
+                  at cutoff). After preparation, contact the operator for
+                  issues.
                 </p>
                 {btn(
                   (mode === 2 ? "Reserve" : "Pay") +

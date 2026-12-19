@@ -1,16 +1,153 @@
-# Swiggy AfterHours
+<div align="center">
 
-Double-click **Start AfterHours.cmd** on Windows. For a fresh checkout use Node 24, run `npm ci`, then `npm run dev`. Open the printed localhost URL and the same URL with `#ops` in a second tab in the same browser profile. Desktop users can also click SK to open the dashboard. Keep both tabs on the same port.
+<img src="public/night.svg" alt="Swiggy AfterHours Night Run Banner" width="100%" />
 
-### Walkthrough
-1. Select RK Hall, open Midnight Rasoi and add a ₹185 biryani. Choose pickup or Merchant Direct. Use the optional preorder checkbox to schedule for 12:15 AM.
-2. Review and simulate payment. In Operations accept, prepare and advance through the handoff steps. Copy the four-digit code from the student screen into Verify handoff.
-3. Reset demo in Operations. This clears all local demo history. Reserve a Night Run from the same menu. Add two ₹185 baskets in Operations. Advance to cutoff at −₹20.40. In the student tab choose a fallback or refund.
-4. Reset and repeat with three additional baskets. At +₹12.80 check kitchen, rider and route readiness and advance to cutoff. Complete the first order using the student code. Seeded orders show their code in the handoff prompt.
-5. Reset to restart the clock. Under Campus supply, switch off delivery staff to keep pickup open, or disable onboarding to remove a listing.
+# Swiggy AfterHours · IIT Kharagpur
 
-### Boundaries
-The reference app's catalog screen source was absent. This independent React/Vite demo uses original artwork and white and black themes, Swiggy orange accents and floating navigation. The header theme switch remembers your choice across tabs. Food imagery is stored locally. All merchants, ratings, eligibility, service zones, ETAs, orders and economics are illustrative. No Swiggy MCP connector was present. Authentication, saved addresses, live search and menus remain untested. No service calls, real payments, dispatches or messages occur. Orders and settings use browser local storage. Carts are temporary. The operator controls simulated time and progress. No login or production backend.
+**A late-night campus food ordering & batched-delivery prototype built around real hostel unit economics.**
 
-With the server running at localhost port 5173 and Playwright Chromium installed, run `npm test` for two-tab flow checks. Run `npm run build` for a static build.
+[![React](https://img.shields.io/badge/React-19-18191C?style=for-the-badge&logo=react&logoColor=FF5200)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8-18191C?style=for-the-badge&logo=vite&logoColor=FF5200)](https://vite.dev/)
+[![Playwright](https://img.shields.io/badge/Playwright-E2E%20Tested-18191C?style=for-the-badge&logo=playwright&logoColor=4CD07D)](https://playwright.dev/)
+[![Themes](https://img.shields.io/badge/Themes-Light%20%26%20Dark-FF5200?style=for-the-badge)](#screenshots)
 
+</div>
+
+---
+
+## Why AfterHours?
+
+Late-night ordering on a residential campus (11:00 PM – 3:00 AM) breaks standard food-delivery economics: **average student baskets are small (₹90–₹210)** while dedicated late-night rider payouts make solo deliveries unprofitable unless fees spike.
+
+**Swiggy AfterHours** solves this with a **two-sided Student + Operations prototype** synced live across browser tabs:
+- **Students** choose between **Pickup (Free)**, **Night Run (₹15 batched delivery)**, or **Merchant Direct (₹25 solo delivery)** — with a live break-even progress meter and hostel invite link to unlock the nightly run.
+- **Operations (`#ops`)** manages supply controls, route halls, wave cutoffs, per-kitchen caps, 3 readiness gates, OTP handoffs, no-shows, and per-kitchen settlements.
+
+---
+
+## How the Model Works
+
+<p align="center">
+  <img src="previews/afterhours-infographic.svg" alt="Swiggy AfterHours Campus Late-Night Fulfillment and Unit Economics Infographic" width="100%" />
+</p>
+
+---
+
+## Screenshots
+
+### Student App (Light & Dark Themes)
+| Light Mode (Desktop) | Dark Mode (Desktop) |
+| :---: | :---: |
+| <img src="previews/1360.png" alt="Student App Light Mode" width="100%" /> | <img src="previews/1360-dark.png" alt="Student App Dark Mode" width="100%" /> |
+
+### Operations Console & Mobile Experience
+| Operations Console (`#ops`) | Mobile Student View (`390px`) | Mobile Operations (`390px`) |
+| :---: | :---: | :---: |
+| <img src="previews/ops-1360.png" alt="Operations Console Desktop" width="100%" /> | <img src="previews/390.png" alt="Student App Mobile" width="240" /> | <img src="previews/ops-390.png" alt="Operations Console Mobile" width="240" /> |
+
+---
+
+## Fulfillment Modes & Unit Economics
+
+| Mode | Delivery Fee | Cutoff / Timing | Best For | Key Safeguard |
+| :--- | :---: | :--- | :--- | :--- |
+| **Pickup** | **Free** | 10–30 min or `12:15 AM` preorder | Fast counter collection | Stays open even if delivery staff pause |
+| **Night Run** | **₹15** *(Save ₹10)* | Wave 1: `11:35 PM` → `12:00–12:25 AM`<br>Wave 2: `12:50 AM` → `1:15–1:40 AM` | Cheap batched hostel-gate drops | Only preps if break-even + 3 ops gates pass; locks at cutoff |
+| **Merchant Direct** | **₹25** | 25–40 min or `12:15 AM` preorder | Immediate solo delivery | Enforces per-hall zone & rider capacity rules |
+
+### Break-Even Math (Stored in Paise)
+$$\text{Contribution} = \sum \big(\text{Commission \%} + ₹15\text{ fee} - ₹4\text{ variable cost}\big) - \big(₹100\text{ rider payout} + ₹20\text{ standby}\big)$$
+
+With default settings (`12%` commission on `₹185` Chicken Biryani baskets):
+- **3 reservations** → `3 × ₹33.20 − ₹120` = **`−₹20.40`** → Run stays unconfirmed; students choose **Pickup (₹15 back)**, **Merchant Direct**, or **Full Refund**.
+- **4 reservations** → `4 × ₹33.20 − ₹120` = **`+₹12.80`** → Once all 3 Ops gates pass, **Night Run confirms** and students' orders lock in.
+
+### Order & Cutoff Lifecycle
+
+```mermaid
+flowchart LR
+    A["Student reserves Night Run<br/>(Provisional · ₹15)"] --> B{"11:35 PM / 12:50 AM Cutoff<br/>Net >= ₹0 & 3 Gates?"}
+    B -- "Yes" --> C["Confirmed<br/>(Student cancel locked)"]
+    C --> D["Preparing -> Out for delivery<br/>-> Arrived at hall gate"]
+    D --> E{"Handoff Check"}
+    E -- "4-digit OTP match" --> F["Completed<br/>(Added to Kitchen Settlement)"]
+    E -- "5-min wait elapsed" --> G["Mark No-Show"]
+    B -- "No" --> H["Choose Alternative"]
+    H --> I["Pickup (₹15 refunded)"]
+    H --> J["Merchant Direct (₹25)"]
+    H --> K["Full Refund"]
+```
+
+---
+
+## Quick Start
+
+### Option 1 · Windows One-Click
+Double-click **[Start AfterHours.cmd](Start%20AfterHours.cmd)** to start Vite and launch the app in your default browser.
+
+### Option 2 · Terminal (Node 24+)
+```bash
+npm ci
+npm run dev
+```
+1. Open **`http://localhost:5173/`** for the **Student app**.
+2. Open **`http://localhost:5173/#ops`** in a second tab (same browser profile & port) — or click **Operations** in the header / **`SK`** avatar — for the **Operations console**.
+3. Both tabs stay synced in real time via `localStorage` and share theme preferences.
+
+---
+
+## Guided Demo Walkthrough
+
+1. **Direct / Pickup Order + Preorder**
+   - Select **RK Hall**, open **Midnight Rasoi**, add a `₹185` biryani, and pick **Pickup (Free)** or **Merchant Direct (₹25)** with an optional **Gate / contact note** (or check **Preorder for 12:15 AM**).
+   - Simulate payment, then switch to **Operations** to accept, prepare, and advance the order. Enter the student's 4-digit collection code in **Verify handoff** (or test **Mark No-Show** once at `Arrived at hall`). Check **Kitchen settlement** for the completed payout breakdown.
+2. **Night Run Below Break-Even (Fallback Flow)**
+   - Click **Reset demo** in Operations, then reserve a **Night Run (`₹15`)** from **Midnight Rasoi** and watch the student **break-even progress meter** + **Copy hostel invite** button.
+   - In Operations, click **`+ ₹185 basket`** twice (`−₹20.40`), then click **Advance to cutoff · Offer alternatives**. In the student tab, pick **Pickup (`₹15 back`)**, **Merchant Direct**, or **Cancel & refund**.
+3. **Night Run Confirmed + Wave 2 & Route Toggles**
+   - Reset and repeat with **3 additional baskets** (`+₹12.80`). Check **Kitchen ready**, **Rider accepted**, and **Route & handoffs approved**, then confirm the run.
+   - Notice student self-cancellation locks after cutoff (`Issue full refund` remains available to Ops for emergencies and recalculates `After cancellations`).
+   - Click **Open Wave 2 (1:15 AM)** in Ops and toggle **Nehru Hall** under **Active halls on route** to expand service mid-night.
+4. **Campus Supply Safeguards**
+   - Under **Campus supply**, uncheck **Delivery staff & capacity confirmed** to pause delivery while keeping **Pickup** open, or uncheck **Onboarding checks passed** to hide a canteen.
+
+---
+
+## Testing & Build
+
+With the dev server running at `http://localhost:5173/`:
+
+```bash
+# Run full two-tab Playwright E2E suite (10 scenarios)
+npm test
+
+# Refresh light/dark desktop & mobile screenshots in previews/
+node shot.cjs
+
+# Create production static bundle in dist/
+npm run build
+```
+
+---
+
+## Project Structure
+
+```text
+├── index.html                        # App shell & instant theme hydration
+├── main.jsx                          # Student app, #ops console, state & unit economics
+├── style.css                         # Light/dark tokens, responsive layout & floating nav
+├── test.cjs                          # Two-tab Playwright E2E test suite
+├── shot.cjs                          # Multi-viewport & theme screenshot generator
+├── Start AfterHours.cmd              # Windows one-click dev launcher
+├── public/                           # Local food photography (1–17.jpg) & night.svg hero
+└── previews/                         # Screenshots + afterhours-infographic.svg
+```
+
+---
+
+## Boundaries & Demo Scope
+
+This is an independent React + Vite prototype built for demonstration and workflow validation:
+- **Local-only state**: Orders, routes, supply flags, and settings persist in browser `localStorage` (`ah-v6`); carts are session-scoped.
+- **Illustrative data**: All canteens, ratings, service zones, prep ETAs, menus, and unit economics are simulated; food imagery is stored locally in `public/`.
+- **Offline mode**: No Swiggy MCP connector, live authentication, real payment gateway, rider dispatch, or push/SMS notifications are connected.
