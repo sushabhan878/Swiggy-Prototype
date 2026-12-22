@@ -1,3 +1,5 @@
 @echo off
 cd /d "%~dp0"
-call npm.cmd run dev -- --open
+set AH_OPEN=true
+call npm.cmd run dev
+

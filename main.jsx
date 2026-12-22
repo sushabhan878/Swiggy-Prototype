@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
+import { useSwiggy } from "./src/Swiggy";
 const halls = ["RK Hall", "Azad Hall", "Nehru Hall"],
   modes = ["Pickup", "Merchant Direct", "Night Run"],
   icons = [Store, Bike, Moon];
@@ -515,15 +516,16 @@ function App() {
         <div className="row">
           <h2>{title}</h2>
           <small>
-            {cards.length} {cards.length === 1 ? "place" : "places"} · Demo
+            {cards.length} {cards.length === 1 ? "place" : "places"} ·{" "}
+            {start ? "Simulated fallback" : "Demo"}
           </small>
         </div>
         <div className="grid">{cards}</div>
       </section>
     ) : null;
   };
-  const campus = section("Campus canteens", 0, 3),
-    other = section("Swiggy restaurants", 3, 6);
+  const campus = section("Campus Canteens · AfterHours", 0, 3),
+    other = section("Nearby on Swiggy", 3, 6);
   const ops = page === "Ops",
     order = s.orders.find((o) => o.id === id);
   const btn = (label, action, disabled = false) => (
@@ -772,6 +774,7 @@ function App() {
       orders: [...s.orders, ...Array.from({ length: n }, () => make(true))],
     });
   const home = page === "Home";
+  const swiggy = useSwiggy(q, ops);
   return (
     <>
       <header>
@@ -831,6 +834,7 @@ function App() {
           </button>
         </div>
       </header>
+      {!ops && swiggy.drawer}
       <main
         className={
           "wrap " + (!home && !ops && page !== "Saved" ? "narrow" : "")
@@ -838,6 +842,7 @@ function App() {
       >
         {(home || page === "Saved") && (
           <>
+            {home && swiggy.bar}
             {home && !q && (
               <div className="hero">
                 <div className="tag">
@@ -892,8 +897,8 @@ function App() {
               })}
             </div>
             {campus}
-            {other}
-            {!campus && !other && (
+            {(home && swiggy.nearby) || other}
+            {!campus && !other && !(home && swiggy.nearby) && (
               <p>
                 No matching places.{" "}
                 {btn("Show all", () => {
@@ -1056,6 +1061,11 @@ function App() {
                     </div>
                   </div>
                 )}
+                {!available(shop, 2) && (
+                  <div className="panel">
+                    Night Run unavailable{swiggy.snacks}
+                  </div>
+                )}
                 {!available(shop, mode) && (
                   <p role="alert">
                     {reason(shop, mode)}.{" "}
@@ -1121,6 +1131,15 @@ function App() {
           <>
             {heading("Order tracking")}
             {order ? detail(order) : "Demo reset"}
+            {order?.m === 2 &&
+              ([
+                "Choose alternative",
+                "Cancelled",
+                "Paused",
+                "Refunded",
+              ].includes(order.status) ||
+                ["Paused", "Cancelled", "Unavailable"].includes(s.run)) &&
+              swiggy.snacks}
           </>
         )}
         {ops && (
@@ -1320,9 +1339,7 @@ function App() {
             </div>
           </>
         )}
-        <footer>
-          IIT Kharagpur · Simulated listings, payments & delivery · MCP offline
-        </footer>
+        <footer>IIT Kharagpur · Campus orders & delivery are simulated</footer>
       </main>
       {!ops && !(page === "Cart" && count > 0) && (
         <nav>
@@ -1388,8 +1405,9 @@ function App() {
               <>
                 <h2>Student demo</h2>
                 <p>
-                  Swiggy MCP is disconnected. All listings, ratings, times,
-                  payments and handoffs are simulated on this browser.
+                  Campus orders and fallback listings use demo data. Campus
+                  payments and handoffs are simulated. Live carts update your
+                  Swiggy account.
                 </p>
                 <a href="#ops" target="_blank">
                   Open operations in a new tab ↗

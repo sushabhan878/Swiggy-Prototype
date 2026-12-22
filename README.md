@@ -148,6 +148,17 @@ npm run build
 ## Boundaries & Demo Scope
 
 This is an independent React + Vite prototype built for demonstration and workflow validation:
-- **Local-only state**: Orders, routes, supply flags, and settings persist in browser `localStorage` (`ah-v6`); carts are session-scoped.
+- **Local campus state**: Orders, routes, supply flags, and settings persist in browser `localStorage` (`ah-v6`); carts are session-scoped.
 - **Illustrative data**: All canteens, ratings, service zones, prep ETAs, menus, and unit economics are simulated; food imagery is stored locally in `public/`.
-- **Offline mode**: No Swiggy MCP connector, live authentication, real payment gateway, rider dispatch, or push/SMS notifications are connected.
+
+Campus orders, handoffs and Ops use local demo state in ah-v6. Nearby fallback restaurants are simulated. Live carts stay separate from campus state.
+
+### Optional Swiggy smoke test
+
+1. In PowerShell run `npm ci`, then `$env:LIVE_CHECKOUT="false"` and `npm run dev`. Open http://localhost:5173/ exactly. The frontend alone runs with `npm run dev:ui`. MCP_PORT overrides the default bridge and callback port 3001.
+2. Check http://localhost:5173/api/mcp/status for dryRun true. DRY_RUN is derived from LIVE_CHECKOUT. Setting DRY_RUN alone does not override LIVE_CHECKOUT. Click Connect Swiggy and complete consent. The callback is http://localhost:3001/api/mcp/auth/callback. Verify Live and DRY RUN and select a saved address. Reconnect after a restart or authentication failure.
+3. Inspect /api/mcp requests in the browser Network panel and tool schemas in the bridge terminal. Keep responses private. Open a nearby live restaurant. **Adding one item replaces your actual account cart even in dry run. Coupons also change it.** Start with an empty cart. Review the bill and confirm DRY RUN to obtain a SIM- identifier.
+4. Advance a reserved Night Run to cutoff below break-even in Ops and choose Grab snacks via Swiggy Instamart. Inspect im/search and, only if ready to replace the account cart, im/cart and payment options. Simulated cards do not contact checkout. Unsupported schemas may prevent live operations.
+5. For real orders only, stop both processes, run `$env:LIVE_CHECKOUT="true"` then `npm run dev`, reconnect and verify dryRun false. Confirm LIVE ORDER only when ready to pay for the current account cart. Avoid changes in another app between preview and confirmation. Check Swiggy before retrying any uncertain result. Stop and restore `$env:LIVE_CHECKOUT="false"` afterwards.
+
+With the dev server and Playwright Chromium installed, run `npm test` and `npm run test:mcp`. Use `npm run build` for a static client build. Live features need the local bridge and proxy.

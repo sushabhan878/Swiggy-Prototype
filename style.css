@@ -913,3 +913,61 @@ html {
 .noteField input:focus {
   border-color: var(--orange);
 }
+.mcp {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--soft);
+  border-radius: 17px;
+  padding: 10px 15px;
+  font-size: 12px;
+  margin: 14px 0;
+}
+.mcp select {
+  max-width: 100%;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--b);
+  border-radius: 10px;
+  padding: 6px;
+}
+.connected:before {
+  content: "";
+  display: inline-block;
+  background: #18a66b;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.nearby {
+  display: grid;
+  text-align: left;
+  justify-content: start;
+}
+dialog.swiggy.dialog {
+  position: fixed;
+  margin: auto;
+  color: var(--ink);
+}
+.swiggy::backdrop {
+  background: #0008;
+}
+.swiggy pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 12px;
+  max-height: 32vh;
+  overflow: auto;
+}
+.swiggy .primary {
+  margin-top: 16px;
+}
+.swiggy .line button {
+  color: var(--accent);
+  flex: none;
+}
